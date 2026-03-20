@@ -1,0 +1,222 @@
+enum Role{
+  STUDENT
+  ADMIN
+  DELIVERY
+}
+
+enum orderStatus{
+  PLACED  
+  SCHEDULED
+  PROCESSING
+  COMPLETED
+  CANCELLED
+  OUT_FOR_DELIVERY
+}
+
+enum paymentStatus{
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum paymentMethod{
+  UPI
+  CARD
+  COD
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model Users{
+  id         String          @id @default(auto()) @map("_id") @db.ObjectId
+  role       Role            @default(STUDENT)
+  phone      String          @unique
+  email      String?         @unique
+  password   String
+  name       String?
+  addresses  Address[]      @relation("userAddresses")
+  orders     Order[]  
+  shop       Shop[]  
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  payments   Payment[]
+  printJob   PrintJob[]
+}
+
+model Address{
+  id          String          @id @default(auto()) @map("_id") @db.ObjectId
+  line1       String          
+  line2       String?
+  city        String
+  state       String
+  pin         String
+  coords      Json?          //Pass as {lattitude: , longitude: }
+
+  userId      String?          @db.ObjectId
+  user        Users?           @relation("userAddresses",fields: [userId], references: [id])
+
+  shopId      String?          @unique @db.ObjectId
+  shop        Shop?            @relation("shopAddress",fields: [shopId], references: [id])
+  isDefault   Boolean          @default(false)
+  orders      Order[]
+}
+
+model Order {
+  id             String        @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String        @db.ObjectId
+  user           Users         @relation(fields: [userId], references: [id])
+  shopId         String        @db.ObjectId
+  shop           Shop          @relation(fields: [shopId], references: [id])
+  items          OrderItem[]
+  totalCents     Int
+  paymentMethod  paymentMethod
+  paymentStatus  paymentStatus
+  status         orderStatus
+  scheduledFor   DateTime?
+  deliverySlot   String?
+  addressId      String        @db.ObjectId
+  address        Address       @relation(fields: [addressId], references: [id])
+  printJob       PrintJob[]     
+  payments       Payment[]
+  createdAt      DateTime      @default(now())
+}
+
+model OrderItem {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  orderId     String    @db.ObjectId
+  order       Order     @relation(fields: [orderId], references: [id])
+  productId   String    @db.ObjectId
+  product     Product   @relation(fields: [productId], references: [id])
+  qty         Int
+  priceCents  Int
+}
+
+model Shop{
+  id            String          @id @default(auto()) @map("_id") @db.ObjectId
+  orders        Order[]
+  name          String
+  contactPhone  String
+  isActive      Boolean
+  ownerId       String          @unique @db.ObjectId
+  owner         Users           @relation(fields: [ownerId], references: [id])
+  address       Address?        @relation("shopAddress")
+  product       Product[]
+  printJob      PrintJob[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+model Product {
+  id            String     @id @default(auto()) @map("_id") @db.ObjectId
+  shopId        String     @db.ObjectId
+  shop          Shop       @relation(fields: [shopId], references: [id])
+  sku           String
+  name          String?
+  company       String?     // new field for frontend
+  description   String?
+  category      String?
+  priceCents    Int?
+  currency      String     @default("INR")
+  unit          String?    
+  discount      String?     
+  stock         Int?
+  availability  Boolean?    
+  status        String?     
+  rating        Float?      
+  images        String[]  @default([]) 
+  tags          String[]    @default([])
+  orderItems    OrderItem[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([shopId, sku])
+}
+
+
+model Payment {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String   @db.ObjectId
+  user              Users    @relation(fields: [userId], references: [id])
+  orderId           String   @db.ObjectId
+  order             Order    @relation(fields: [orderId], references: [id])
+  provider          String   // e.g., "razorpay"
+  providerPaymentId String?  @unique
+  amountCents       Int
+  currency          String   @default("INR")
+  status            PaymentStatus @default(INITIATED)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+enum PaymentStatus {
+  INITIATED
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+model Slot {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  date        String
+  slot        String
+  capacity    Int
+  bookedCount Int       @default(0)
+
+  @@unique([date, slot]) 
+}
+
+enum PrintStatus {
+  QUEUED
+  PRINTING
+  DONE
+  FAILED
+}
+
+enum PageSize {
+  A4
+  A5
+  LETTER
+}
+
+enum ColorMode {
+  BW
+  COLOR
+}
+
+enum Binding {
+  STAPLE
+  SPIRAL
+  NONE
+}
+
+type Settings {
+  color     ColorMode
+  copies    Int
+  size      PageSize
+  binding   Binding?
+  duplex    Boolean?
+}
+
+model PrintJob {
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String    @db.ObjectId
+  users          Users     @relation(fields: [userId], references: [id])
+  shopId         String    @db.ObjectId
+  shops          Shop      @relation(fields: [shopId], references: [id])
+  orderId        String    @db.ObjectId
+  order          Order     @relation(fields: [orderId], references: [id]) 
+  fileUrl        String
+  fileSizeBytes  Int
+  settings       Settings
+  status         PrintStatus
+  createdAt      DateTime  @default(now())
+}
+
